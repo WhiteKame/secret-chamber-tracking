@@ -1,0 +1,8 @@
+{
+  "name": "secret-chamber-tracking",
+  "version": "0.1.0",
+  "private": true,
+  "description": "密室追踪 · A hidden-role hex board game for the browser",
+  "scripts": { "test": "node --test", "start": "node scripts/preview.js" },
+  "engines": { "node": ">=20" }
+}

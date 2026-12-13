@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#081719">
+  <meta name="description" content="在天亮之前找出真凶。探索庄园、布置不在场证明，和朋友或电脑一起进行 3 至 4 人的隐藏身份推理游戏。">
+  <title>密室追踪 · Secret Chamber Tracking</title>
+  <link rel="icon" href="assets/seal.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/manor.png" as="image">
+  <link rel="preload" href="assets/title.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="table.css">
+  <script defer src="game.js"></script>
+  <script defer src="bot.js"></script>
+  <script defer src="room.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="scene" aria-hidden="true"></div>
+  <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <main id="home">
+    <nav class="tools" aria-label="显示和声音">
+      <button class="icon" data-do="sound" aria-label="切换音效"></button>
+      <button class="icon" data-do="screen" aria-label="全屏"></button>
+    </nav>
+    <section id="menu" aria-label="主菜单">
+      <svg aria-hidden="true" class="crest" viewBox="0 0 320 72" fill="none" stroke="currentColor">
+        <path d="M4 41H122M198 41H316M32 46H116M204 46H288M95 35H112L125 22H139M181 22H195L208 35H225"/>
+        <path stroke-width="1.6" d="M120 40L160 10 200 40 160 67Z M126 40Q160 7 194 40Q160 72 126 40Z"/>
+        <path d="M143 14L138 5M133 18L125 11M152 9L150 2M177 14L182 5M187 18L195 11M168 9L170 2M160 6V0"/>
+        <circle cx="160" cy="40" r="15"/><circle cx="160" cy="40" r="12" stroke-width=".5"/>
+        <path fill="currentColor" d="M158 39A5 5 0 1 1 162 39L165 48H155L158 39M20 41L25 38 30 41 25 44ZM290 41L295 38 300 41 295 44Z"/>
+      </svg>
+      <h1>密室追踪</h1>
+      <div lang="en" class="english">Secret Chamber Tracking</div>
+      <div class="menu-buttons">
+        <button class="gold bevel" data-do="solo"><span data-icon="person"></span><span>单人游戏</span></button>
+        <button class="dark bevel" data-do="online"><span data-icon="group"></span><span>好友联机</span></button>
+        <div class="text-buttons">
+          <button data-do="pass"><span data-icon="switch"></span>同屏轮玩</button><i></i>
+          <button data-do="rules"><span data-icon="book"></span>游戏规则</button>
+        </div>
+        <button id="resume" data-do="resume" hidden></button>
+      </div>
+    </section>
+    <footer>
+      <a href="https://github.com/WhiteKame/secret-chamber-tracking" target="_blank" rel="noopener noreferrer"><span data-icon="github"></span> GitHub</a>
+      <span>v0.1.0</span>
+    </footer>
+  </main>
+  <main id="table" hidden></main>
+  <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>请开启 JavaScript 以开始游戏。</noscript>
+</body>
+</html>
