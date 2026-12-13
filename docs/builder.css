@@ -48,6 +48,8 @@
 .pick-tile.chosen,.pick-tile:enabled:hover{color:var(--light);background:linear-gradient(140deg,#7a623657,#9a7f4324);border-color:#dfb974;box-shadow:inset 0 0 0 3px #aa86422e}
 .pick-tile.chosen:before{content:"";width:5px;height:5px;background:var(--g);transform:rotate(45deg);position:absolute;left:10px;top:10px}
 .pick-tile:disabled{opacity:.75}
+.pick-tile:only-child{grid-column:1/-1}
+.draft .placed:not(.origin) g{color:#c2b17e}
 .build-links{margin-top:auto;gap:16px;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
 .build-links .quiet{margin:0;color:#dec99f}
 .rotate{margin-top:10px;width:100%}
@@ -81,7 +83,7 @@
   .chairs{max-width:420px;width:100%;align-self:center}
   .builder-actions h2{font-size:17px}
   .builder-actions p{font-size:13px;margin-top:5px;line-height:1.6}
-  .tiles-offer{margin-top:12px;grid-template-columns:repeat(4,1fr);gap:6px}
+  .tiles-offer{margin-top:12px;grid-template-columns:1fr 1fr;gap:6px}
   .pick-tile{padding:9px 2px;gap:6px;font-size:13px}
   .pick-tile small{position:static;font-size:10px;margin-top:-3px}
   .pick-tile>svg{width:30px}

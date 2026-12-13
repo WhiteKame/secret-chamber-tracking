@@ -66,15 +66,19 @@ const Blueprint = (() => {
     return obj;
   }
 
-  function create(count, solo=false, rng=Math.random) {
+  function create(count, solo=false) {
     if (![3,4].includes(count)) throw Error('无效的玩家人数');
     return {phase:'build',stage:'tiles',count,solo,seq:0,current:0,
-      cells:[{x:0,y:0,name:'正门'}], deck:shuffle(names,rng), walls:[], passes:0, passages:0};
+      cells:[{x:0,y:0}], walls:[], passes:0, passages:0};
+  }
+  // Rebuild the public geometry from an allowlist, including for older labelled saves.
+  function restore(g) {
+    const {phase,stage,count,solo,seq,current,walls,passes,passages}=g;
+    const cells=g.cells.map(({x,y,turn})=>turn===undefined?{x,y}:{x,y,turn});
+    return {phase,stage,count,solo,seq,current,cells,walls,passes,passages};
   }
   function view(g, me) {
-    const {phase,stage,count,solo,seq,current,cells,walls,passes,passages}=g;
-    return {phase,stage,count,solo,seq,current,cells,walls,passes,passages,me,
-      offer:g.deck.slice(0,3),remaining:g.deck.length};
+    return {...restore(g),me,remaining:names.length-(g.cells.length-1-g.passages)};
   }
 
   // Each free hex accumulates the directions leading back into the existing floor.
@@ -108,15 +112,14 @@ const Blueprint = (() => {
   function apply(g, seat, action) {
     if (g.phase!=='build' || g.stage==='ready' || g.current!==seat || !action) return false;
     if (g.stage==='tiles') {
-      const {type,x,y,turn,card} = action;
+      const {type,x,y,turn} = action;
       const passage=type==='passage';
-      if (passage ? ![0,1,2].includes(turn) :
-          type!=='room' || !Number.isInteger(card) || card<0 || card>=Math.min(g.deck.length,3)) return false;
+      if (passage ? ![0,1,2].includes(turn) : type!=='room' || 'card' in action || 'name' in action) return false;
       if (!sites(view(g,seat),passage?turn:undefined).some(t=>t.x===x && t.y===y)) return false;
       if (passage) {
-        g.cells.push({x,y,turn,name:'通道'});
+        g.cells.push({x,y,turn});
         g.passages++;
-      } else g.cells.push({x,y,name:g.deck.splice(card,1)[0]});
+      } else g.cells.push({x,y});
       if (g.cells.length===TOTAL) g.stage='walls';
     } else if (action.type==='skip') {
       g.passes++;
@@ -141,7 +144,7 @@ const Blueprint = (() => {
       return safe.length ? {type:'wall',...select(safe)} : {type:'skip'};
     }
     const candidates=frontier(v);
-    if (!g.deck.length || (g.passages<3 && g.cells.length>=7+g.passages*12)) {
+    if (!v.remaining || (g.passages<3 && g.cells.length>=7+g.passages*12)) {
       const options=candidates.flatMap(t=>[0,1,2].flatMap(turn=>
         t.edges.filter(d=>openings(turn).includes(d)).length>=2 ?
           [{type:'passage',turn,x:t.x,y:t.y}] : []));
@@ -151,7 +154,7 @@ const Blueprint = (() => {
     const ranked=candidates.map(t=>({t,score:Math.min(3,t.edges.length)*.34+rng()*1.6
       -Math.hypot(t.x/2,t.y*.866)*.11})).sort((a,b)=>b.score-a.score);
     const {x,y}=ranked[0].t;
-    return {type:'room',x,y,card:0};
+    return {type:'room',x,y};
   }
   function complete(g,rng=Math.random) {
     while (g.stage!=='ready') {
@@ -159,18 +162,16 @@ const Blueprint = (() => {
     }
   }
 
-  // Store geometry separately from the room faces. Never send the latter to a
-  // player after turnover until they are revealed. Keep the original gate ID.
+  // Lock only the shape. Room identities do not exist until the game is dealt.
   function finish(g) {
     if (g.stage!=='ready' || g.cells.length!==TOTAL) throw Error('地图尚未完成');
     const ids=g.cells.map((_,i)=>i===0 ? ENTRY : i<=ENTRY ? i-1 : i);
-    const cells=[],rooms=[];
-    g.cells.forEach(({x,y,turn,name},i)=>{
+    const cells=[];
+    g.cells.forEach(({x,y,turn},i)=>{
       cells[ids[i]]=turn===undefined?{x,y}:{x,y,turn};
-      rooms[ids[i]]=name;
     });
     const walls=g.walls.map(([a,b])=>[ids[a],ids[b]]);
-    return {plan:{cells,walls},rooms};
+    return {plan:{cells,walls}};
   }
   function validCells(cells) {
     return Array.isArray(cells) && cells.length>0 && cells.length<=TOTAL &&
@@ -183,7 +184,7 @@ const Blueprint = (() => {
       layout.walls.length<=MAX_WALLS && layout.walls.every(pair=>Array.isArray(pair) &&
         pair.length===2 && pair.every(i=>Number.isInteger(i) && !!layout.cells[i]));
   }
-  return {create,view,apply,pick,complete,finish,geometry,sites,wallSites,openings,bounds,
+  return {create,restore,view,apply,pick,complete,finish,geometry,sites,wallSites,openings,bounds,
     validLayout,shuffle,names,ENTRY,MAX_WALLS,TOTAL};
 })();
 if (typeof module!=='undefined') module.exports=Blueprint;

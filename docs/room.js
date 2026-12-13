@@ -6,7 +6,7 @@ const Rooms = (() => {
   const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)),
     num => alphabet[num % alphabet.length]).join('');
   const valid = id => typeof id === 'string' && /^[A-HJ-NP-Z2-9]{8}$/.test(id);
-  const prefix = 'sct-v2-';
+  const prefix = 'sct-v3-';
   const load = () => new Promise((resolve, reject) => {
     if (window.Peer) return resolve();
     const tag = document.createElement('script');
@@ -26,9 +26,10 @@ const Rooms = (() => {
     if (v.phase==='build') {
       return Blueprint.validLayout(v) && [3,4].includes(v.count) && v.me>=0 && v.me<v.count &&
         v.current>=0 && v.current<v.count && ['tiles','walls','ready'].includes(v.stage) &&
-        v.cells.every(c=>Blueprint.names.includes(c.name) || c.name==='正门' || c.name==='通道') &&
-        Array.isArray(v.offer) && v.offer.every(c=>Blueprint.names.includes(c)) && v.offer.length<=3 &&
-        Number.isInteger(v.remaining) && Number.isInteger(v.passages) && Number.isInteger(v.passes);
+        !('offer' in v || 'deck' in v || 'rooms' in v) &&
+        v.cells.every(c=>Object.keys(c).every(k=>['x','y','turn'].includes(k))) &&
+        v.passages===v.cells.filter(c=>c.turn!==undefined).length &&
+        v.remaining===Blueprint.names.length+1+v.passages-v.cells.length && Number.isInteger(v.passes);
     }
     if (!Blueprint.validLayout(v.plan) || v.plan.cells.length!==Blueprint.TOTAL) return false;
     if (!v || !Array.isArray(v.players) || ![3,4].includes(v.players.length) ||

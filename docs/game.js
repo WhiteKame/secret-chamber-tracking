@@ -38,7 +38,7 @@ const Chamber = (() => {
   function create(count = 4, rng = Math.random, built = null) {
     if (count !== 3 && count !== 4) throw new Error('仅支持 3 或 4 人对局');
     const plan = built?.plan, map=board({plan}), {tiles,ordinary}=map;
-    const deck = shuffle(ordinary, rng), titles = built ? null : shuffle(B.names, rng);
+    const deck = shuffle(ordinary, rng), titles = shuffle(B.names, rng);
     const picker = built ? startingRooms(map,count,rng) : shuffle([0, 4, 25, 18], rng);
     const killer = 1 + Math.floor(rng() * (count - 1));
     const players = names.slice(0, count).map((name, id) => ({
@@ -48,7 +48,7 @@ const Chamber = (() => {
       skills: shuffle(Object.keys(skills), rng).slice(0, id ? 1 : 3),
       alibis: [], evidence: null, failed: []
     }));
-    const rooms = built?.rooms || tiles.map(t => t.kind === 'room' ? titles.pop() : t.id === ENTRY ? '正门' : '通道');
+    const rooms = tiles.map(t => t.kind === 'room' ? titles.pop() : t.id === ENTRY ? '正门' : '通道');
     const revealed = tiles.map(t => t.kind !== 'room' || players.some(p => p.pos === t.id));
     return {
       plan, players, deck, usedCards: [], rooms, revealed,

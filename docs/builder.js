@@ -27,7 +27,7 @@ const Builder = (() => {
         break;
       case 'place': {
         const x=Number(data.x), y=Number(data.y);
-        dispatch(passage ? {type:'passage',turn:rotation,x,y} : {type:'room',card:selected,x,y});
+        dispatch(passage ? {type:'passage',turn:rotation,x,y} : {type:'room',x,y});
         break;
       }
       case 'wall': dispatch({type:'wall',a:Number(data.a),b:Number(data.b)}); break;
@@ -40,7 +40,13 @@ const Builder = (() => {
   ).join('')+'<circle r="7" fill="currentColor"/>';
   const gate = '<path d="M-17 3V-12Q0-38 17-12V3M-10 3V-10Q0-24 10-10V3M-20 4H20M0-17V4" fill="none" stroke="currentColor" stroke-width="2.5"/>';
   const plus = '<path d="M-8 0H8M0-8V8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>';
-  const nameAt = v => selected<0?'通道':v.offer[selected];
+  const roomBack = `<g fill="none" stroke="currentColor" stroke-width="1.7">
+    <path d="M-27 0 0-28 27 0 0 28Z M-21 0 0-22 21 0 0 22Z"/>
+    <path d="M-19 0Q0-18 19 0Q0 18-19 0Z M-33 0H-23M23 0H33M0-35V-28M0 28V35"/>
+    <path d="M-1.5 0A4 4 0 1 1 1.5 0L3.5 6H-3.5Z" fill="currentColor" stroke="none"/>
+  </g>`;
+  const labelFor = (cells,i) => !i?'正门':cells[i].turn!==undefined?'通道':'未知房间';
+  const nameAt = () => selected<0?'通道':'未知房间';
   function blueprint(v,mine,spots) {
     const building=v.stage==='tiles', wallStage=v.stage==='walls';
     const box=A.frame(building?[...v.cells,...B.sites(v) ,...spots]:v.cells,495);
@@ -51,20 +57,20 @@ const Builder = (() => {
     const cells=v.cells.map((t,i)=>{
       const [x,y]=A.xy(t), latest=i===v.cells.length-1 && building;
       const art=!i?gate+'<text y="26">正门</text>':t.turn!==undefined ? passageArt(t.turn) :
-        `<path d="M-11-16H-5L0-20 5-16H11M-11 16H-5L0 20 5 16H11" fill="none" stroke="#b9b58a" opacity=".5"/><text y="6">${t.name}</text>`;
+        roomBack;
       return `<g class="placed ${!i?'origin':''} ${latest?'latest':''}" transform="translate(${x} ${y})">
-        <title>${t.name}</title><path class="face" d="${A.hex}"/><path class="trim" d="${A.hex}" transform="scale(.91)"/>${art}</g>`;
+        <title>${labelFor(v.cells,i)}</title><path class="face" d="${A.hex}"/><path class="trim" d="${A.hex}" transform="scale(.91)"/>${art}</g>`;
     }).join('');
     const holes=building && mine ? spots.map(({x,y},i)=> {
-      const label=`放置${nameAt(v)} · 位置 ${i+1}`;
+      const label=`放置${nameAt()} · 位置 ${i+1}`;
       return `<g class="site" role="button" aria-label="${label}" tabindex="0" data-build="place" data-x="${x}" data-y="${y}" transform="translate(${A.xy({x,y}).join(' ')})">
         <title>${label}</title><path d="${A.hex}" class="pad"/><g class="site-plus">${plus}</g>
-        <g class="ghost">${selected<0 ? passageArt(rotation) : `<text y="6">${nameAt(v)}</text>`}</g></g>`;
+        <g class="ghost">${selected<0 ? passageArt(rotation) : roomBack}</g></g>`;
     }).join('') : '';
     const walls=v.walls.map(([a,b])=>A.brick(v.cells[a],v.cells[b])).join('');
     const connectors=wallStage && mine ? B.wallSites(v).map(({a,b})=>{
       const [x,y]=A.xy(v.cells[a]), [u,w]=A.xy(v.cells[b]);
-      const desc=`在${v.cells[a].name}与${v.cells[b].name}之间筑墙`;
+      const desc=`在${labelFor(v.cells,a)}（${a+1}）与${labelFor(v.cells,b)}（${b+1}）之间筑墙`;
       return `<g class="edge" tabindex="0" role="button" aria-label="${desc}" data-build="wall" data-a="${a}" data-b="${b}" transform="translate(${(x+u)/2} ${(y+w)/2})">
         <title>${desc}</title><circle r="24" fill="transparent"/><circle class="join" r="13"/>${plus}</g>`;
     }).join('') : '';
@@ -72,8 +78,8 @@ const Builder = (() => {
   }
   function controls(v, mine, spots, mode, btn) {
     if (v.stage==='ready') {
-      return `<h2>庄园已落成</h2><p>记住房间的位置。扣牌后，所有地块留在原位，未探索的房间将隐藏名称。</p>
-        ${mode==='guest'?'<p>等待房主确认地图并发牌。</p>':btn('deal','扣牌并开局','next','gold bevel full')}`;
+      return `<h2>庄园已落成</h2><p>确认后才会随机分配房间名称。除玩家起始位置外，房间都将保持背面朝上。</p>
+        ${mode==='guest'?'<p>等待房主确认地图并发牌。</p>':btn('deal','确认并开局','next','gold bevel full')}`;
     }
     const actor=v.solo?'独自布置':mode==='pass'?`轮到 ${v.current+1} 号玩家`:
       mine?'轮到你了':v.bots.includes(v.current)?`电脑 ${v.current+1} 正在布置`:`等待 ${v.current+1} 号玩家`;
@@ -85,14 +91,14 @@ const Builder = (() => {
     }
     const card=(name,i)=>`<button data-build="choose" data-i="${i}" class="pick-tile ${i===selected?'chosen':''}" aria-pressed="${i===selected}" ${mine?'':'disabled'}>
       <svg viewBox="-52 -58 104 116" aria-hidden="true"><path d="${A.hex}"/>
-        ${i===-1?passageArt(rotation):'<path d="M-22 21H22M-16 20V-16L12-24V20M12-16H18V20M4 0V5" stroke="currentColor" stroke-width="4" fill="none"/>'}</svg>
-      <span>${name}</span>${i===-1?`<small>余 ${3-v.passages}</small>`:''}</button>`;
-    let help='选择一张地板，点击地图上的「＋」放下。每人每次放一块。';
-    if (v.solo) help='选择一张地板，点击地图上的「＋」放下。可撤销上一步。';
+        ${i===-1?passageArt(rotation):roomBack}</svg>
+      <span>${name}</span><small>余 ${i===-1?3-v.passages:v.remaining}</small></button>`;
+    let help='点击「＋」放置一间背面朝上的房间，也可以选择通道。';
+    if (v.solo) help='点击「＋」放置一间背面朝上的房间。可改放通道或撤销上一步。';
     if (selected<0) help=spots.length?'选择能连通至少两侧的位置。可旋转通道改变开口方向。':
       orient(v)===undefined?'还没有能接通两侧的位置，请先放置普通房间。':'此朝向暂无位置，试试旋转通道。';
     return `${title}<p>${mine ? help : '请等待当前玩家放置地板。'}</p>
-      <div class="tiles-offer">${v.offer.map(card).join('')}${v.passages<3?card('通道',-1):''}</div>
+      <div class="tiles-offer">${v.remaining?card('未知房间',0):''}${v.passages<3?card('通道',-1):''}</div>
       ${selected<0 && mine ? `<button class="small rotate" data-build="rotate">${A.icon('switch')}旋转通道 60°</button>`:''}`;
   }
   function render(table,v,{mode,zoom,canUndo,btn,ibtn}) {
@@ -116,7 +122,7 @@ const Builder = (() => {
       <section class="draft-area">
         <div class="count-row">${progress}${ibtn('zoom',zoom?'shrink':'zoom',zoom?'缩小地图':'放大地图')}</div>
         <div class="mapbox ${zoom?'zoom':''}">${blueprint(v,mine,spots)}</div>
-        <div class="draft-status">${v.stage==='tiles' && mine?`正在放置　<strong>${nameAt(v)}</strong>`:title}</div>
+        <div class="draft-status">${v.stage==='tiles' && mine?`正在放置　<strong>${nameAt()}</strong>`:title}</div>
       </section>
       <aside class="rail blueprint-panel">
         <div class="steps">${['拼接地板','布置砖墙','确认地图'].map((s,i)=>`<span class="${s===title?'active':''}">0${i+1} ${s}</span>`).join('')}</div>
