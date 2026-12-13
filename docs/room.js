@@ -6,7 +6,7 @@ const Rooms = (() => {
   const code = n => Array.from(crypto.getRandomValues(new Uint8Array(n)),
     num => alphabet[num % alphabet.length]).join('');
   const valid = id => typeof id === 'string' && /^[A-HJ-NP-Z2-9]{8}$/.test(id);
-  const prefix = 'sct-v1-';
+  const prefix = 'sct-v2-';
   const load = () => new Promise((resolve, reject) => {
     if (window.Peer) return resolve();
     const tag = document.createElement('script');
@@ -21,15 +21,25 @@ const Rooms = (() => {
     'browser-incompatible': '浏览器不支持 WebRTC，请尝试同屏轮玩。'
   };
   function validSnapshot(v) {
+    if (!v || !Number.isInteger(v.seq) || !Number.isInteger(v.me) || !Number.isInteger(v.current) ||
+        !Array.isArray(v.bots) || !v.bots.every(id=>Number.isInteger(id) && id>=0 && id<4)) return false;
+    if (v.phase==='build') {
+      return Blueprint.validLayout(v) && [3,4].includes(v.count) && v.me>=0 && v.me<v.count &&
+        v.current>=0 && v.current<v.count && ['tiles','walls','ready'].includes(v.stage) &&
+        v.cells.every(c=>Blueprint.names.includes(c.name) || c.name==='正门' || c.name==='通道') &&
+        Array.isArray(v.offer) && v.offer.every(c=>Blueprint.names.includes(c)) && v.offer.length<=3 &&
+        Number.isInteger(v.remaining) && Number.isInteger(v.passages) && Number.isInteger(v.passes);
+    }
+    if (!Blueprint.validLayout(v.plan) || v.plan.cells.length!==Blueprint.TOTAL) return false;
     if (!v || !Array.isArray(v.players) || ![3,4].includes(v.players.length) ||
         !Array.isArray(v.rooms) || v.rooms.length !== 44 || !v.players[v.me] ||
         !v.players[v.current] || !Array.isArray(v.log) || !Array.isArray(v.notes)) return false;
     return v.players.every((p, i) => p && p.id === i && p.name === Chamber.names[i] &&
-      Chamber.tiles[p.pos] && Array.isArray(p.cards) && Array.isArray(p.skills) &&
+      v.plan.cells[p.pos] && Array.isArray(p.cards) && Array.isArray(p.skills) &&
       Array.isArray(p.failed) && Array.isArray(p.alibis));
   }
 
-  function connect(join, size, events) {
+  function connect(join, size, events, manual=true) {
     const host = !join, id = join || code(8);
     const clients = new Set();
     let peer, link, closed = false, started = false, connected = false;
@@ -53,7 +63,7 @@ const Rooms = (() => {
       events.error(message);
     }
     function lobby() {
-      const info = { type: 'lobby', size, online: clients.size + 1 };
+      const info = { type: 'lobby', size, manual, online: clients.size + 1 };
       events.lobby(info);
       clients.forEach(c => c.send(info));
     }
@@ -148,6 +158,10 @@ const Rooms = (() => {
         let i = 1;
         clients.forEach(conn => { conn.seat = order[i++]; });
         return true;
+      },
+      reseat(order) {
+        // Rotate builder seat numbers into randomly assigned game roles only after setup.
+        clients.forEach(conn => { conn.seat = order[conn.seat]; });
       },
       publish(project) {
         if (host && started) clients.forEach(c => {

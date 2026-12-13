@@ -32,18 +32,27 @@ const Art = (() => {
   }
   const colors = ['#ffd586', '#63ddc0', '#ff8980', '#b9b3ff'];
   const portrait = id => `<i class="portrait face${id}" style="--person:${colors[id]}"></i>`;
-  const xy = id => {
-    const t = Chamber.tiles[id];
-    return [50 + 50 * t.x, 60 + Math.sqrt(3) * 50 * t.y];
-  };
+  const xy = t=>[50*t.x, Math.sqrt(3)*50*t.y];
+  function frame(cells, min=0) {
+    const {left,right,top,bottom} = Blueprint.bounds(cells);
+    const [x,y]=xy({x:left,y:top}),[u,w]=xy({x:right,y:bottom});
+    const width=Math.max(min,u-x+110), height=Math.max(min*.75,w-y+128);
+    return [(x+u-width)/2,(y+w-height)/2,width,height];
+  }
+  const hex = 'M0-55 47.63-27.5V27.5L0 55-47.63 27.5V-27.5Z';
+  function brick(a,b) {
+    const [x,y]=xy(a),[u,w]=xy(b);
+    const angle=Math.atan2(w-y,u-x)*180/Math.PI;
+    return `<g transform="translate(${(x+u)/2} ${(y+w)/2}) rotate(${angle})" pointer-events="none"><rect x="-4" y="-26" width="8" height="52" rx="1" fill="#b26b48" stroke="#fbb882" stroke-width="1.4"/><path d="M-3-13H3M-3 0H3M-3 13H3" stroke="#623e32" stroke-width="2"/></g>`;
+  }
   function board(v, focus = -1) {
     const G = Chamber;
+    const { tiles, channels, walls }=G.board(v);
     const moving = v.phase === 'move' && v.current === v.me;
     const steps = moving ? G.reachable(v) : {};
     const me = v.players[v.me];
     const hint = me.cards[focus];
     const tokenPaint = colors.map((c,i) => `<pattern id="token${i}" width="1" height="1" viewBox="${i%2*100} ${Math.floor(i/2)*100} 100 100"><image href="assets/characters.png" width="200" height="200"/></pattern>`).join('');
-    const hex = 'M0-55 47.63-27.5V27.5L0 55-47.63 27.5V-27.5Z';
     const defs = `<defs>${tokenPaint}
       <linearGradient id="back" x2=".35" y2="1"><stop stop-color="#1c393d"/><stop offset="1" stop-color="#0e2227"/></linearGradient>
       <linearGradient id="lit" x2=".1" y2="1"><stop stop-color="#f6dea8"/><stop offset="1" stop-color="#be9453"/></linearGradient>
@@ -54,8 +63,8 @@ const Art = (() => {
         <path d="M-1.5-1A3.5 3.5 0 1 1 1.5-1L3 6H-3Z" fill="currentColor"/>
       </g>
     </defs>`;
-    const cells = G.tiles.map(t => {
-      const id = t.id, [x,y] = xy(id), open = v.rooms[id], can = id in steps;
+    const cells = tiles.map(t => {
+      const id = t.id, [x,y] = xy(t), open = v.rooms[id], can = id in steps;
       const here = v.players.filter(p => p.pos === id);
       const markers = v.players.flatMap(p => [
         ...(p.evidence === id ? [{ p, icon: 'evidence' }] : []),
@@ -63,7 +72,7 @@ const Art = (() => {
       ]);
       const match = open && me.cards.some(c => c.name === open);
       const hot = hint && (open ? hint.name === open : t.zone === hint.zone);
-      const passage = G.channels[id];
+      const passage = channels[id];
       const classes = ['cell', open ? 'open' : '', can ? 'available' : '', t.kind,
         match || hot ? 'target' : '', id === me.pos ? 'mine' : ''].join(' ');
       const hasToken = here.length > 0;
@@ -90,12 +99,9 @@ const Art = (() => {
         <title>${desc}</title><use class="ground" href="#tile"/>
         <use class="inlay" href="#tile" transform="scale(.91)"/>${art}</g>`;
     }).join('');
-    const barriers = G.walls.map(([a,b]) => {
-      const [x,y] = xy(a), [u,w] = xy(b);
-      const angle = Math.atan2(w-y,u-x)*180/Math.PI;
-      return `<g transform="translate(${(x+u)/2} ${(y+w)/2}) rotate(${angle})" pointer-events="none"><rect x="-3.6" y="-26" width="7.2" height="52" rx="1" fill="#b26b48" stroke="#fbb882" stroke-width="1.4"/><path d="M-3-13H3M-3 0H3M-3 13H3" stroke="#623e32" stroke-width="2"/></g>`;
-    }).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" aria-label="庄园地图" class="map" viewBox="-4 -4 808 648">${defs}${cells}${barriers}</svg>`;
+    const barriers = walls.map(([a,b])=>brick(tiles[a],tiles[b])).join('');
+    const box=frame(tiles);
+    return `<svg xmlns="http://www.w3.org/2000/svg" aria-label="庄园地图" class="map" style="--board-width:${box[2]}px" viewBox="${box.join(' ')}">${defs}${cells}${barriers}</svg>`;
   }
-  return { icon, colors, portrait, board };
+  return { icon, colors, portrait, board, xy, hex, frame, brick };
 })();

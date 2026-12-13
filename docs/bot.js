@@ -5,6 +5,7 @@ const Investigator = (() => {
   const G = typeof module === 'undefined' ? Chamber : require('./game.js');
 
   function choose(v, rng = Math.random) {
+    const { tiles, routes } = G.board(v);
     const p = v.players[v.me], detective = p.id === 0;
     const actions = G.legal(v), get = type => actions.find(a => a.type === type);
     const best = (list, score) => list.map(a => [a, score(a) + rng() * 0.2])
@@ -12,14 +13,14 @@ const Investigator = (() => {
     if (actions.length < 2) return actions[0];
     if (v.phase === 'accuse') return best(actions, a => {
       const q = v.players[a.target];
-      return q.alibis.length + (q.evidence === null ? 0 : 1) - G.routes[q.pos][G.ENTRY] * 0.24;
+      return q.alibis.length + (q.evidence === null ? 0 : 1) - routes[q.pos][G.ENTRY] * 0.24;
     });
     if (v.phase === 'act') {
       if (get('skill')) return get('skill');
       if (get('inspect')) return get('inspect');
       if (get('alibi')) return get('alibi');
       // Both roles may conceal their evidence early. Delay alone shouldn't identify a killer.
-      const far = G.routes[p.pos][v.players[0].pos] >= 4;
+      const far = routes[p.pos][v.players[0].pos] >= 4;
       const odds = p.role === 'witness' ? .28 : far ? .095 : .025;
       if (get('plant') && (p.alibis.length >= 2 || v.round >= 17 || rng() < odds)) {
         return get('plant');
@@ -28,10 +29,10 @@ const Investigator = (() => {
     }
 
     const skill = s => actions.find(a => a.skill === s);
-    const fresh = G.tiles.filter(t => !v.rooms[t.id]).map(t => t.id);
+    const fresh = tiles.filter(t => !v.rooms[t.id]).map(t => t.id);
     const cases = v.players.filter(q => q.evidence !== null && !v.cleared.includes(q.id));
     const targets = p.cards.map(c => v.rooms.indexOf(c.name)).filter(i => i !== -1);
-    const hints = fresh.filter(i => p.cards.some(c => c.zone === G.tiles[i].zone));
+    const hints = fresh.filter(i => p.cards.some(c => c.zone === tiles[i].zone));
     const escape = G.ready(p) && p.role === 'killer';
     const chase = detective && G.progress(v) >= 2 && cases.length;
     const goals = escape ? [G.ENTRY] : chase ? cases.map(q => q.evidence)
@@ -42,7 +43,7 @@ const Investigator = (() => {
     if (skill('pass') && rng() < .3) return skill('pass');
 
     return best(actions.filter(a => a.type === 'move'), a => {
-      const to = a.to, dist = G.routes[to];
+      const to = a.to, dist = routes[to];
       const occupied = v.players.some(q => q.pos === to);
       const unknown = !v.rooms[to];
       if (escape && to === G.ENTRY) return 100;
@@ -56,7 +57,7 @@ const Investigator = (() => {
       if (unknown && !chase && !escape) score += 1.7;
       if (occupied && !detective && !escape) score -= 3;
       if (!detective && !escape && !p.cards.length && p.evidence === null) {
-        score = -dist[G.ENTRY] + (occupied || p.failed.includes(to) || G.tiles[to].kind !== 'room' ? -10 : 0);
+        score = -dist[G.ENTRY] + (occupied || p.failed.includes(to) || tiles[to].kind !== 'room' ? -10 : 0);
       }
       return score;
     });

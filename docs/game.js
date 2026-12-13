@@ -11,57 +11,35 @@ const Chamber = (() => {
     scout: ['洞察', '翻开距离最近的 3 间未知房间'],
     retry: ['再试', '本次判定失败时自动重掷一次']
   };
-  const roomNames = ('藏书室 餐厅 温室 主卧 客卧 游戏室 酒窖 露台 旧仓库 舞厅 画廊 日光室 缝纫室 育婴室 洗衣房 密室 书房 浴室 会客厅 厨房 花园 阳台 地下室 琴房 衣帽间 阅览室 客厅 办公室 阁楼 长廊 壁炉厅 祈祷室 茶室 台球室 钟楼 更衣室 门房 展览厅 储藏室 放映厅').split(' ');
-  const ENTRY = 41, LAST = 20;
-  // Doubled x coordinates keep every edge integral. Directions start at east.
-  const directions = [[2, 0], [1, 1], [-1, 1], [-2, 0], [-1, -1], [1, -1]];
-  const channels = {13: [0, 2, 3, 5], 22: [1, 2, 4, 5], 30: [0, 1, 3, 4]};
-  const walls = [[1, 2], [8, 14], [11, 12], [16, 23], [19, 26], [20, 27],
-    [23, 24], [27, 28], [31, 37], [36, 37], [39, 40]];
-  const tiles = [];
-  [5, 6, 7, 8, 7, 6, 5].forEach((width, y) => {
-    for (let column = 0; column < width; column++) {
-      const x = 2 * column + 8 - width, id = tiles.length;
-      const zone = (x < 7 ? '西' : '东') + (y < 2 ? '北区' : y > 4 ? '南区' : '区');
-      const kind = id === ENTRY ? 'entry' : channels[id] ? 'passage' : 'room';
-      tiles.push({ id, x, y, kind, zone });
-    }
-  });
-  const ordinary = tiles.filter(t => t.kind === 'room').map(t => t.id);
-  const graph = tiles.map(t => directions.flatMap(([dx, dy], d) => {
-    const n = tiles.find(u => u.x === t.x + dx && u.y === t.y + dy);
-    if (!n || (channels[t.id] && !channels[t.id].includes(d)) ||
-        (channels[n.id] && !channels[n.id].includes((d + 3) % 6))) return [];
-    const wall = walls.some(w => w.includes(t.id) && w.includes(n.id));
-    return [{ to: n.id, wall }];
-  }));
-
-  function distances(from, max = Infinity, blocked = [], pass = false) {
-    const dist = { [from]: 0 }, queue = [from];
-    for (const id of queue) {
-      if (dist[id] >= max || (id !== from && blocked.includes(id))) continue;
-      for (const { to, wall } of graph[id]) {
-        if ((wall && !pass) || to in dist) continue;
-        queue.push(to);
-        dist[to] = dist[id] + 1;
-      }
-    }
-    delete dist[from];
-    return dist;
+  const B=typeof module==='undefined' ? Blueprint : require('./blueprint.js');
+  const {ENTRY,shuffle} = B, LAST=20;
+  // Old saves lack a plan and still use the v0.1 layout.
+  function classicPlan() {
+    const cells=[], turns={13:0,22:2,30:1};
+    [5,6,7,8,7,6,5].forEach((width,y)=>{
+      for (let c=0;c<width;c++) cells.push({x:2*c+8-width,y,turn:turns[cells.length]});
+    });
+    const walls=[[1,2],[8,14],[11,12],[16,23],[19,26],[20,27],[23,24],[27,28],[31,37],[36,37],[39,40]];
+    return {cells,walls};
   }
-  const routes = tiles.map(t => ({ ...distances(t.id), [t.id]: 0 }));
-  const shuffle = (list, rng = Math.random) => {
-    const arr = list.slice();
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
+  const classic=B.geometry(classicPlan());
+  const board = g=>g.plan ? B.geometry(g.plan) : classic;
+
+  function startingRooms(map,count,rng) {
+    const chosen=[ENTRY];
+    while (chosen.length<count) {
+      const far=shuffle(map.ordinary,rng).filter(i=>!chosen.includes(i)).map(i=>({
+        i, distance:Math.min(...chosen.map(pos=>map.routes[i][pos]))
+      })).sort((a,b)=>b.distance-a.distance);
+      chosen.push(far[0].i);
     }
-    return arr;
-  };
-  function create(count = 4, rng = Math.random) {
+    return shuffle(chosen.slice(1),rng);
+  }
+  function create(count = 4, rng = Math.random, built = null) {
     if (count !== 3 && count !== 4) throw new Error('仅支持 3 或 4 人对局');
-    const deck = shuffle(ordinary, rng), titles = shuffle(roomNames, rng);
-    const picker = shuffle([0, 4, 25, 18], rng);
+    const plan = built?.plan, map=board({plan}), {tiles,ordinary}=map;
+    const deck = shuffle(ordinary, rng), titles = built ? null : shuffle(B.names, rng);
+    const picker = built ? startingRooms(map,count,rng) : shuffle([0, 4, 25, 18], rng);
     const killer = 1 + Math.floor(rng() * (count - 1));
     const players = names.slice(0, count).map((name, id) => ({
       id, name, pos: id ? picker.pop() : ENTRY,
@@ -70,10 +48,10 @@ const Chamber = (() => {
       skills: shuffle(Object.keys(skills), rng).slice(0, id ? 1 : 3),
       alibis: [], evidence: null, failed: []
     }));
-    const rooms = tiles.map(t => t.kind === 'room' ? titles.pop() : t.id === ENTRY ? '正门' : '通道');
+    const rooms = built?.rooms || tiles.map(t => t.kind === 'room' ? titles.pop() : t.id === ENTRY ? '正门' : '通道');
     const revealed = tiles.map(t => t.kind !== 'room' || players.some(p => p.pos === t.id));
     return {
-      players, deck, usedCards: [], rooms, revealed,
+      plan, players, deck, usedCards: [], rooms, revealed,
       seq: 0, round: 1, current: 1, phase: 'roll', steps: 0, skill: null,
       cleared: [], notes: players.map(() => []), result: null,
       log: [{ round: 1, who: -1, text: '庄园大门已锁。第 20 轮结束时，侦探须作出指认。' }]
@@ -82,12 +60,13 @@ const Chamber = (() => {
   const progress = g => g.players.reduce((total, p) => total + p.alibis.length, 0);
   const ready = p => p.alibis.length === 2 && p.evidence !== null;
   const evidenceAt = (g, id) => g.players.filter(p => p.evidence === id);
-  const reachable = g => distances(g.players[g.current].pos, g.steps,
+  const reachable = g => board(g).distances(g.players[g.current].pos, g.steps,
     g.players.map(p => p.pos), g.skill === 'pass');
 
   // Use explicit fields here. Even the hidden room IDs in a hand would reveal its coordinates.
   function view(g, me) {
     if (!g.players[me]) throw new Error('未知座位');
+    const {tiles} = board(g);
     const players = g.players.map(p => ({
       id: p.id, name: p.name, pos: p.pos, alibis: p.alibis.slice(),
       evidence: p.evidence, failed: p.failed.slice(),
@@ -98,7 +77,7 @@ const Chamber = (() => {
       cards: p.id === me ? p.cards.map(id => ({ name: g.rooms[id], zone: tiles[id].zone })) : []
     }));
     return {
-      me, players, seq: g.seq, phase: g.phase, current: g.current, round: g.round,
+      plan: g.plan, me, players, seq: g.seq, phase: g.phase, current: g.current, round: g.round,
       steps: g.steps, skill: g.skill, result: g.result,
       rooms: g.rooms.map((r, i) => g.revealed[i] ? r : null),
       cleared: me === 0 ? g.cleared.slice() : [], notes: g.notes[me].slice(), log: g.log.slice()
@@ -120,7 +99,7 @@ const Chamber = (() => {
       return moves;
     }
     const actions = [];
-    if (v.phase === 'act' && tiles[at].kind === 'room') {
+    if (v.phase === 'act' && board(v).tiles[at].kind === 'room') {
       if (p.id === 0 && progress(v) >= 2) {
         evidenceAt(v, at).filter(q => !v.cleared.includes(q.id))
           .forEach(q => actions.push({ type: 'inspect', target: q.id }));
@@ -170,6 +149,7 @@ const Chamber = (() => {
         if (s === 'sprint') g.steps += die(4);
         if (s === 'stride') g.steps = 4;
         if (s === 'scout') {
+          const {ordinary,routes}=board(g);
           const list = ordinary.filter(id => !g.revealed[id])
             .sort((a, b) => routes[at][a] - routes[at][b]).slice(0, 3);
           list.forEach(id => { g.revealed[id] = true; });
@@ -247,7 +227,7 @@ const Chamber = (() => {
     const other = g.players.find(p => p.pos === to && p.id !== g.current);
     return other ? `，遇到${other.name}` : '';
   }
-  return { create, apply, view, legal, progress, ready, reachable, distances, routes, evidenceAt,
-    names, roles, tiles, channels, walls, skills, shuffle, ENTRY, LAST };
+  return { ...classic, board, create, apply, view, legal, progress, ready, reachable, evidenceAt,
+    names, roles, skills, shuffle, ENTRY, LAST };
 })();
 if (typeof module !== 'undefined') module.exports = Chamber;

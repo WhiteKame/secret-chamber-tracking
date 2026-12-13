@@ -14,6 +14,8 @@
   let game, mode, seat, bots = [], v, timer, net, lobby, count = 4, choice = 'detective';
   let focusCard = -1, zoom = false, audio, sound = !!load('chamber.sound'), timeout;
   const isLocal = () => mode === 'solo' || mode === 'pass';
+  let setupMode='round', historyOfMoves=[];
+  const building = () => game?.phase==='build';
   const cmd = (type, value, label, style = 'gold bevel') =>
     `<button class="${style}" data-action="${type}" data-value="${value}">${label}</button>`;
   const btn = (op, text, glyph = '', style = 'small') =>
@@ -92,6 +94,9 @@
     random: ['随机', 'random', '和其他人一起随机抽取身份。只有侦探的身份公开。']
   };
   const rulePages = [
+    ['布置庄园', `<h3>从正门开始</h3><p>大家轮流从三张明牌中选一张，点击已有地块旁的「＋」放置。棋盘随摆放方向延伸。通道可以旋转，每次须接通至少两个已有地块，后续也只能沿开口拼接。</p>
+      <h3>设置砖墙</h3><p>放齐 40 间房与 3 条通道后，点击相邻地块之间的金色标记筑墙。会隔断地图或堵住通道的边不会亮起。最多放 11 面墙，所有人连续跳过也能提前结束。</p>
+      <h3>扣牌并发放身份</h3><p>留意房间位置。确认后所有地块留在原位，未探索房间扣回背面。这时才分配身份、技能和不在场证明。布置不计入 20 轮。</p>`],
     ['身份与胜负', `<p>每局 3 至 4 人，含一名侦探、一名真凶和一至两名目击者。侦探公开身份，其他人均为嫌疑人，只能通过行动表明立场。</p>
       ${['detective','killer','witness'].map(k => `<h3>${icon(identity[k][1])}${identity[k][0]}</h3><p>${identity[k][2]}</p>`).join('')}
       <h3>天亮前的指认</h3><p>每轮从薇拉开始，侦探最后行动。第 20 轮侦探行动结束，若尚未分出胜负，必须指认一人。猜对则侦探和目击者胜，否则真凶胜。</p>`],
@@ -100,7 +105,7 @@
       <p>侦探在全场累计两份证明后，可在物证所在房间选择一份查验。成功查到真凶的物证则立即获胜。查验结果仅侦探可见，已排除的物证仍留在地图上。</p>
       <h3>三 · 判定并结束</h3><p>十面骰大于六面骰才成功。证明失败会换牌，物证失败后自己须换房间尝试。查验失败可以下次再来。无论是否行动，都要点击「结束回合」。</p>`],
     ['地图与技能', `<p>金色房间可以移动，角落数字表示最少步数。地图上的头像代表玩家，标记颜色对应其主人。点击不可达的房间可查看详情。</p>
-      <h3>${icon('file')}不在场证明　${icon('evidence')}物证</h3><p>钥匙孔代表未知房间。浅绿色边框表示你的目标范围，红叉表示你曾在此布置物证失败。出口是地图下方的正门。</p>
+      <h3>${icon('file')}不在场证明　${icon('evidence')}物证</h3><p>钥匙孔代表未知房间。浅绿色边框表示你的目标范围，红叉表示你曾在此布置物证失败。出口是金色拱门标记的正门。</p>
       <h3>${icon('card')}一次性技能</h3><p>侦探有 3 张技能，其他人各 1 张。每回合限一张。移动类在掷骰后使用，「再试」在布置或查验前使用。</p>
       ${Object.values(G.skills).map(([n,d]) => `<p><strong>${n}</strong>　${d}。</p>`).join('')}`]
   ];
@@ -110,21 +115,31 @@
   }
   const sizes = () => `<div class="pickrow"><label>本局人数</label><div class="picks">
     ${[3,4].map(n=>btn('size'+n, n+' 人', '', count===n?'selected':'')).join('')}</div></div>`;
+  const layoutOptions = () => {
+    const options = mode==='solo' ? [['round','轮流布置'],['own','独自布置'],['auto','随机生成']] :
+      [['round','轮流布置'],['auto','随机生成']];
+    return `<div class="map-choice"><div class="picks">${options.map(([k,name])=>
+      btn('layout-'+k,name,'',k===setupMode?'selected':'')).join('')}</div>
+      <p class="micro">${setupMode==='auto'?'随机拼出全新地图，直接开始对局。':setupMode==='own'?'由你摆放所有地块，可随时自动补全。':'从正门开始，每人轮流放一块，再布置砖墙。'}</p></div>`;
+  };
   function setup() {
     const solo = mode === 'solo';
-    modal(solo ? '单人游戏' : '同屏轮玩', sizes() + (solo ?
+    modal(solo ? '单人游戏' : '同屏轮玩', sizes() + layoutOptions() + (solo ?
       `<div class="role-options">${Object.entries(identity).map(([k,[title,glyph]]) =>
         btn('role-'+k,title,glyph,k===choice?'selected':'')).join('')}</div>
         <p class="hint">${identity[choice][2]}</p><p class="subtle">其他 ${count-1} 位玩家由电脑扮演。</p>` :
       `<div class="faces">${G.names.slice(0,count).map((n,i)=>portrait(i)).join('')}</div>
         <p class="hint">${count} 位玩家共用这台设备，先约定座位顺序。换人时会遮住手牌，交给下一位玩家后再查看身份。</p>`)
       + (load(saveKey) ? '<p class="warning">开始新局会覆盖本机上次的进度。</p>' : '')
-      +btn('begin','进入庄园','next','gold bevel full'));
+      +btn('begin',setupMode==='auto'?'进入庄园':'开始布置','next','gold bevel full'));
   }
   function menu() {
     clearTimeout(timer);
     net?.close();
     net = game = mode = v = lobby = null;
+    historyOfMoves=[];
+    setupMode='round';
+    table.classList.remove('planning');
     zoom = false;
     focusCard = -1;
     close();
@@ -134,7 +149,7 @@
     document.body.classList.remove('playing');
     const saved = load(saveKey);
     $('#resume').hidden = !saved;
-    if (saved) $('#resume').innerHTML = `${icon('clock')}继续${saved.mode==='solo'?'单人':'同屏'}对局 · 第 ${Number(saved.game.round)} 轮`;
+    if (saved) $('#resume').innerHTML = `${icon('clock')}继续${saved.mode==='solo'?'单人':'同屏'}${saved.game.phase==='build'?'布置 · 已放 '+(saved.game.cells.length-1)+' 块':'对局 · 第 '+Number(saved.game.round)+' 轮'}`;
     if (location.hash.startsWith('#join=')) {
       try { history.replaceState(null,'',location.pathname+location.search); } catch { /* file URLs */ }
     }
@@ -142,7 +157,7 @@
 
   function online(code = '') {
     mode = 'online';
-    modal('好友联机', `<p class="subtle">邀请朋友加入，空位可以由电脑补齐。</p>${sizes()}
+    modal('好友联机', `<p class="subtle">邀请朋友加入，空位可以由电脑补齐。</p>${sizes()}${layoutOptions()}
       ${btn('host','创建房间','group','gold bevel full')}
       <div class="split">或使用房间码</div>
       <form id="join"><input id="invite" aria-label="房间码" autocomplete="off" maxlength="8" spellcheck="false" placeholder="8 位房间码" value="${Rooms.valid(code) ? code : ''}"><button class="dark bevel">加入</button></form>
@@ -157,17 +172,17 @@
         const hosting = mode === 'host', code = net.id;
         modal(hosting ? '邀请好友' : '已加入房间', `<div class="invite">${code}</div>
           <div class="center">${btn('copy','复制房间码','copy')}${location.protocol.startsWith('http') ? btn('link','复制链接','copy') : ''}</div>
-          <p class="hint">已加入 ${info.online} / ${info.size} 人　·　${info.size-info.online} 个空位</p>
+          <p class="hint">${info.manual?'轮流布置':'随机地图'} · 已加入 ${info.online} / ${info.size} 人　·　${info.size-info.online} 个空位</p>
           <p class="subtle">${hosting ? '至少一位好友加入后可开始，空位由电脑补齐。' : '等待房主开始对局。'}</p>
           <p class="fine">请保持房主页面开启。客人离线后将由电脑接手，无法重新加入本局。</p>
-          ${hosting ? `<button class="gold bevel full" data-do="launch" ${info.online<2?'disabled':''}>开始游戏</button>` : ''}`, 'menu');
+          ${hosting ? `<button class="gold bevel full" data-do="launch" ${info.online<2?'disabled':''}>${info.manual?'开始布置':'开始游戏'}</button>` : ''}`, 'menu');
       },
       action: (id, action, seq) => {
         if (game && !bots.includes(id) && game.seq === seq) apply(id, action);
       },
       left(id) {
         bots.push(id);
-        toast(G.names[id]+' 已离线，由电脑接手。');
+        toast((building()?`${id+1} 号玩家`:G.names[id])+' 已离线，由电脑接手。');
         if (!game.result) sync();
       },
       view(snapshot) {
@@ -182,7 +197,7 @@
         menu();
         modal('联机中断', `<p class="hint">${message}</p>${btn('online','返回联机','back','gold bevel full')}`);
       }
-    });
+    },setupMode!=='auto');
   }
   document.addEventListener('submit', e => {
     if (e.target.id !== 'join') return;
@@ -193,33 +208,56 @@
   });
 
   function start() {
-    game = G.create(count);
-    bots = [];
-    if (mode === 'host') {
-      const order = G.shuffle(game.players.map(p=>p.id));
-      if (!net.start(order)) return;
-      seat = order[0];
-      bots = order.slice(lobby.online);
-    } else if (mode === 'solo') {
-      seat = G.shuffle(game.players).find(p => choice === 'random' || choice === p.role).id;
-      bots = game.players.filter(p=>p.id!==seat).map(p=>p.id);
-    } else seat = game.current;
+    const seats = Array.from({length:count},(_,i)=>i);
+    if (mode==='host' && !net.start(seats)) return;
+    game=Blueprint.create(count,mode==='solo' && setupMode==='own');
+    historyOfMoves=[];
+    seat=0;
+    bots=mode==='host' ? seats.slice(lobby.online) : mode==='solo' && !game.solo ? seats.slice(1) : [];
     close();
-    sync(mode === 'pass');
+    if (setupMode==='auto') {
+      Blueprint.complete(game);
+      deal();
+    } else sync();
+  }
+  function deal() {
+    const seq=game.seq+1;
+    game = G.create(count,Math.random,Blueprint.finish(game));
+    game.seq=seq;
+    historyOfMoves=[];
+    zoom=false;
+    if (mode==='host') {
+      const order=G.shuffle(game.players.map(p=>p.id));
+      net.reseat(order);
+      seat=order[0];
+      bots=bots.map(b=>order[b]);
+    } else if (mode==='solo') {
+      seat=G.shuffle(game.players).find(p=>choice==='random' || choice===p.role).id;
+      bots=game.players.filter(p=>p.id!==seat).map(p=>p.id);
+    } else game.seating=G.shuffle(game.players.map(p=>p.id+1));
+    sync(mode==='pass');
   }
   function project(id) {
-    return { ...G.view(game,id), bots: bots.slice() };
+    const snapshot=building()?Blueprint.view(game,id):G.view(game,id);
+    return { ...snapshot, bots:bots.slice() };
   }
   function sync(handoff = false) {
     clearTimeout(timer);
-    if (mode === 'pass') seat = game.current;
-    if (isLocal()) save(saveKey, game.result ? null : { game, mode, seat, bots });
+    if (mode==='pass') seat=game.current;
+    if (isLocal()) save(saveKey,game.result?null:{game,mode,seat,bots,choice});
     if (net?.host) net.publish(project);
+    if (building()) {
+      show(project(seat));
+      if (bots.includes(game.current)) timer=setTimeout(()=>{
+        apply(game.current,Blueprint.pick(game));
+      },300);
+      return;
+    }
     if (handoff && !game.result) {
       home.hidden = table.hidden = true;
       table.innerHTML = '';
       v = null;
-      const num = seat === 0 ? count : seat;
+      const num = game.seating?.[seat] ?? (seat === 0 ? count : seat);
       modal(`请交给 ${num} 号玩家`, `<div class="faces">${portrait(seat)}</div>
         <p class="subtle">第 ${game.round} 轮 · ${G.names[seat]}</p>
         <p class="hint">请其他玩家暂时移开视线。</p>
@@ -236,6 +274,13 @@
   }
   function apply(id, action) {
     if (!game) return;
+    if (building()) {
+      const before = isLocal() && !bots.includes(id) ? structuredClone(game) : null;
+      if (!Blueprint.apply(game,id,action)) return;
+      if (before) historyOfMoves.push(before);
+      sync();
+      return;
+    }
     const prev = game.current;
     if (!G.apply(game,id,action)) return;
     sync(mode === 'pass' && prev !== game.current);
@@ -247,6 +292,11 @@
   }
 
   function show(snapshot) {
+    if (snapshot.phase==='build' && v?.seq!==snapshot.seq) Builder.reset(snapshot);
+    if (v?.phase==='build' && snapshot.phase!=='build') {
+      zoom=false;
+      close();
+    }
     if (snapshot.current !== v?.current || snapshot.phase === 'done') focusCard = -1;
     v = snapshot;
     home.hidden = true;
@@ -279,7 +329,7 @@
       dispatch({ type: 'move', to: id });
       return;
     }
-    const t = G.tiles[id];
+    const t = G.board(v).tiles[id];
     const info = v.players.flatMap(p=>[
       p.pos===id ? p.name+' 在这里' : '',
       p.evidence===id ? p.name+' 的物证' : '',
@@ -290,6 +340,11 @@
 
   function handle(op) {
     if (op.startsWith('rules')) return rules(Number(op.slice(5)) || 0);
+    if (op.startsWith('layout-')) {
+      setupMode=op.slice(7);
+      if (mode==='online') online($('#invite').value.toUpperCase()); else setup();
+      return;
+    }
     if (op.startsWith('size')) {
       const oldCode = $('#invite')?.value.toUpperCase();
       count = Number(op.slice(4));
@@ -310,9 +365,32 @@
         (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
           .catch(()=>toast('当前浏览器暂不支持全屏。'));
         break;
-      case 'solo': case 'pass': mode=op; setup(); break;
+      case 'solo': case 'pass': mode=op; setupMode='round'; setup(); break;
+      case 'undo':
+        if (building() && isLocal() && historyOfMoves.length) {
+          game=historyOfMoves.pop();
+          sync();
+        }
+        break;
+      case 'fill':
+        if (building() && mode!=='guest' && game.stage!=='ready') {
+          modal('自动补全地图', `<p class="hint">已放的地块和砖墙都会保留，剩余部分由电脑完成。可以在发牌前查看全图。</p>
+            ${btn('complete','确认补全','check','gold bevel full')}${btn('close','继续手动布置','','quiet')}`);
+        }
+        break;
+      case 'complete':
+        close();
+        if (building() && mode!=='guest' && game.stage!=='ready') {
+          if (isLocal()) historyOfMoves.push(structuredClone(game));
+          Blueprint.complete(game);
+          sync();
+        }
+        break;
+      case 'deal':
+        if (building() && mode!=='guest' && game.stage==='ready') deal();
+        break;
       case 'begin': case 'launch': start(); break;
-      case 'online': online(); break;
+      case 'online': setupMode='round'; online(); break;
       case 'host': connect(''); break;
       case 'copy': case 'link': {
         const value = op==='copy' ? net.id : location.href.split('#')[0]+'#join='+net.id;
@@ -324,7 +402,8 @@
         const data = load(saveKey);
         if (!data) return menu();
         ({ game, seat, mode, bots } = data);
-        count = game.players.length;
+        count = game.count ?? game.players.length;
+        choice = data.choice || 'detective';
         sync(mode==='pass');
         break;
       }
@@ -343,11 +422,14 @@
   }
 
   document.addEventListener('click', e => {
-    const target = e.target.closest('[data-do],[data-action],[data-cell]');
+    const target = e.target.closest('[data-do],[data-action],[data-cell],[data-build]');
     if (!target) return;
     const { do: op, action, value, cell: tile } = target.dataset;
     clickFx(action==='roll' || action==='plant' || action==='inspect' || action==='alibi');
-    if (op) handle(op);
+    if (target.hasAttribute('data-build') && v?.phase==='build') {
+      Builder.input(target.dataset,v,dispatch,render);
+    }
+    else if (op) handle(op);
     else if (tile!==undefined) cell(Number(tile));
     else if (action === 'accuse') {
       modal('确认指认', `<p class="hint">确定指认 ${G.names[Number(value)]} 为真凶？这是最后一次机会。</p>
@@ -358,6 +440,11 @@
     }
   });
   document.addEventListener('keydown', e => {
+    if (e.target.tagName==='g' && e.target.dataset.build && ['Enter',' '].includes(e.key)) {
+      e.preventDefault();
+      e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+      return;
+    }
     if (e.target.dataset?.cell && ['Enter',' '].includes(e.key)) {
       e.preventDefault();
       cell(Number(e.target.dataset.cell));
@@ -369,9 +456,15 @@
 
   // Board panels
   function render() {
+    table.classList.toggle('planning',v.phase==='build');
+    if (v.phase==='build') {
+      Builder.render(table,v,{mode,zoom,canUndo:historyOfMoves.length>0,btn,ibtn});
+      tools();
+      return;
+    }
     const me = v.players[v.me], active = v.players[v.current], myTurn = v.me===v.current;
     const actions = G.legal(v), total = G.progress(v);
-    const count = v.rooms.filter((r,i)=>r && G.tiles[i].kind==='room').length;
+    const count = v.rooms.filter((r,i)=>r && G.board(v).tiles[i].kind==='room').length;
     const roster = v.players.map(p=>`<div class="player ${p.id===v.current && !v.result?'active':''}" style="--person:${colors[p.id]}">
       ${portrait(p.id)}<div><b>${p.name}${v.bots.includes(p.id)?'<em>电脑</em>':p.id===v.me?'<em>你</em>':''}</b>
       <small>${G.roles[p.role]}${p.id===0?'':` · ${p.alibis.length}/2 ${p.evidence===null?'':'◆'}`}</small></div></div>`).join('');
@@ -427,7 +520,7 @@
     if (v.phase==='move') return `<h3 class="rolled">${icon('dice')}可移动 ${v.steps===1?'1':'1 至 '+v.steps} 步</h3><p>点击金色地块前往。途中遇到其他玩家须停下。</p>`;
     const act = actions.filter(a => a.type!=='end' && a.type!=='skill');
     const what = a => a.type==='inspect' ? '查验'+G.names[a.target]+'的物证' : a.type==='plant' ? '布置物证' : '布置不在场证明';
-    let message = me.id===0 ? goal : G.tiles[me.pos].kind!=='room'?'这里不能放牌，请前往普通房间。'
+    let message = me.id===0 ? goal : G.board(v).tiles[me.pos].kind!=='room'?'这里不能放牌，请前往普通房间。'
       : v.players.some(p=>p.id!==me.id && p.pos===me.pos)?'房间里还有别人，不能布置证据。'
       : me.failed.includes(me.pos)?'曾在此布置物证失败，请换个房间。':goal;
     if (act.length) message = '十面骰大于六面骰即成功。每回合最多尝试一次。';
